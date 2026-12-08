@@ -35,8 +35,9 @@ beforeEach(async () => {
   const created = await owner().post("/api/v1/projects/projects").send(projectBody());
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   projectId = created.body.data.id as string;
+  // Far in the future, so the seeded tasks are never overdue, whether a check uses the fixed TODAY or the real date.
   await q(
-    `UPDATE projects.precon_tasks SET due_on = '2026-12-01' WHERE project_id = $1`,
+    `UPDATE projects.precon_tasks SET due_on = '2099-12-01' WHERE project_id = $1`,
     [projectId],
   );
 });
