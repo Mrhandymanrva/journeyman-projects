@@ -114,6 +114,24 @@ describe("portfolio feed", () => {
     expect(openBlocked).toBeTruthy();
   });
 
+  it("lists completed projects with their completion day, so the dashboard can pick any period", async () => {
+    const year = new Date().getFullYear();
+    for (const [t, number, end] of [[mine, "P-101", `${year}-01-15`], [mine, "P-102", `${year - 2}-06-01`], [theirs, "P-901", `${year}-02-01`]] as const) {
+      const res = await h.as(t.staff.owner!.token).post("/api/v1/projects/projects").send({
+        project_number: number, name: `Project ${number}`, source_kind: "manual",
+        address_line1: "1 Main St", city: "Richmond", region: "VA",
+        contract_value: 20_000, target_margin: 0.35,
+      });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      await h.db.withTenant(t.id, (s) => s.query(`UPDATE projects.projects SET stage = 'complete', actual_end = $2 WHERE project_number = $1`, [number, end]));
+    }
+    const res = await feedApp().get("/api/v1/portfolio/summary").set("Authorization", `Bearer ${TOKEN}`);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const d = res.body.data;
+    expect(d.completed).toEqual([{ project_number: "P-101", name: "Project P-101", completed_on: `${year}-01-15`, contract_value: 20_000 }]);
+    expect(d.totals.active_projects).toBe(1);
+  });
+
   it("reads config the way the other connectors do", () => {
     expect(portfolioFeedConfig({} as NodeJS.ProcessEnv)).toBeUndefined();
     expect(() => portfolioFeedConfig({ PM_PORTFOLIO_TENANT_ID: mine.id, PM_PORTFOLIO_TOKEN: "short" } as NodeJS.ProcessEnv)).toThrow(/24/);
