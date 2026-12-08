@@ -117,6 +117,18 @@ async function buildSummary(db: SqlClient, tenantId: string) {
     )
   )[0];
 
+  // Completed projects since January 1 of last year, so a reader can count completions in any period it chooses
+  // (this month, year to date, last year...). Completion is actual_end when it was recorded, otherwise the
+  // Eastern day the project was last updated while complete.
+  const completed = await q<{ project_number: string; name: string; completed_on: string; contract_value: string }>(
+    `SELECT project_number, name, contract_value::text,
+            COALESCE(actual_end, (updated_at AT TIME ZONE 'America/New_York')::date)::text AS completed_on
+       FROM projects.projects
+      WHERE stage = 'complete'
+        AND COALESCE(actual_end, (updated_at AT TIME ZONE 'America/New_York')::date) >= make_date(extract(year from now())::int - 1, 1, 1)
+      ORDER BY completed_on DESC, project_number`,
+  );
+
   const draws = await q<{
     project_number: string; project_name: string; label: string; amount: string; status: string;
     earned_at: string | null; approved_at: string | null; external_invoice_number: string | null;
@@ -252,6 +264,7 @@ async function buildSummary(db: SqlClient, tenantId: string) {
         updated_at: p.updated_at,
       };
     }),
+    completed: completed.map((p) => ({ project_number: p.project_number, name: p.name, completed_on: p.completed_on, contract_value: num(p.contract_value) })),
     draws: {
       earned_awaiting_approval: draws.filter((d) => d.status === "earned").map(drawRow),
       approved_not_invoiced: draws.filter((d) => d.status === "approved" && !d.external_invoice_number).map(drawRow),
